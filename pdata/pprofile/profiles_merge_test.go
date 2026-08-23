@@ -718,3 +718,52 @@ func attrMapToStrings(m pcommon.Map) map[string]string {
 	})
 	return result
 }
+
+// TestProfilesMergeToReservesDictionaryZeroValues is a regression test for
+// https://github.com/open-telemetry/opentelemetry-collector/issues/15661.
+//
+// MergeTo remaps the source dictionary into the destination dictionary, but the
+// per-entry switchDictionary logic only remaps indices > 0 (index 0 is the
+// reserved zero value that every unset reference resolves to). When the
+// destination dictionary starts out empty, the first real entry merged in lands
+// at index 0, so unset references silently resolve to real data — violating the
+// ProfilesDictionary contract that string_table[0] MUST be "" (and likewise the
+// zero value for every other table).
+func TestProfilesMergeToReservesDictionaryZeroValues(t *testing.T) {
+	// Conformant source: index 0 of every table is the zero value, plus one
+	// real string entry at index 1.
+	src := NewProfiles()
+	dic := src.Dictionary()
+	dic.StringTable().Append("")
+	dic.AttributeTable().AppendEmpty()
+	dic.StackTable().AppendEmpty()
+	dic.LocationTable().AppendEmpty()
+	dic.FunctionTable().AppendEmpty()
+	dic.MappingTable().AppendEmpty()
+	dic.LinkTable().AppendEmpty()
+	dic.StringTable().Append("inuse_space") // index 1
+
+	prof := src.ResourceProfiles().AppendEmpty().ScopeProfiles().AppendEmpty().Profiles().AppendEmpty()
+	prof.SampleType().SetTypeStrindex(1)
+
+	// Freshly-empty destination.
+	dst := NewProfiles()
+	require.NoError(t, src.MergeTo(dst))
+
+	ddic := dst.Dictionary()
+	// Index 0 of every table must remain the reserved zero value.
+	assert.Empty(t, ddic.StringTable().At(0), "string_table[0] must be the empty string")
+	require.Positive(t, ddic.StringTable().Len())
+	require.Positive(t, ddic.FunctionTable().Len(), "function_table zero value must be preserved")
+	require.Positive(t, ddic.LocationTable().Len(), "location_table zero value must be preserved")
+	require.Positive(t, ddic.MappingTable().Len(), "mapping_table zero value must be preserved")
+	require.Positive(t, ddic.LinkTable().Len(), "link_table zero value must be preserved")
+	require.Positive(t, ddic.StackTable().Len(), "stack_table zero value must be preserved")
+	require.Positive(t, ddic.AttributeTable().Len(), "attribute_table zero value must be preserved")
+
+	// The real string must have been merged at a non-zero index, and the
+	// merged profile's reference to it must still resolve correctly.
+	mergedIdx := dst.ResourceProfiles().At(0).ScopeProfiles().At(0).Profiles().At(0).SampleType().TypeStrindex()
+	assert.Positive(t, mergedIdx, "real string must not be merged at the reserved index 0")
+	assert.Equal(t, "inuse_space", ddic.StringTable().At(int(mergedIdx)))
+}

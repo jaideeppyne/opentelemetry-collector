@@ -9,6 +9,37 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 )
 
+// reserveDictionaryZeroValues seeds index 0 of each of the destination
+// dictionary's tables with that table's zero value, but only for tables that
+// are still empty. The ProfilesDictionary contract requires the element at
+// index 0 of every table to be the zero value (e.g. "" for string_table), since
+// every unset reference resolves to it. A table that already holds entries is
+// left untouched: inserting at index 0 would shift every existing index and
+// invalidate references already pointing into it.
+func reserveDictionaryZeroValues(dict ProfilesDictionary) {
+	if dict.StringTable().Len() == 0 {
+		dict.StringTable().Append("")
+	}
+	if dict.AttributeTable().Len() == 0 {
+		dict.AttributeTable().AppendEmpty()
+	}
+	if dict.StackTable().Len() == 0 {
+		dict.StackTable().AppendEmpty()
+	}
+	if dict.LocationTable().Len() == 0 {
+		dict.LocationTable().AppendEmpty()
+	}
+	if dict.FunctionTable().Len() == 0 {
+		dict.FunctionTable().AppendEmpty()
+	}
+	if dict.MappingTable().Len() == 0 {
+		dict.MappingTable().AppendEmpty()
+	}
+	if dict.LinkTable().Len() == 0 {
+		dict.LinkTable().AppendEmpty()
+	}
+}
+
 // mapKeyValues returns the underlying KeyValue slice of a pcommon.Map.
 func mapKeyValues(m pcommon.Map) []internal.KeyValue {
 	return *internal.GetMapOrig(internal.MapWrapper(m))
